@@ -75,7 +75,7 @@
       "type": "interval",
       "intervalDays": 2,
       "anchorDate": "2026-09-18",
-      "time": "17:00",
+      "time": "18:00",
       "skipDuringPhases": [
         "Battle of Disorder"
       ],
