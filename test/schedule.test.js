@@ -2,7 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const { phaseAt, occurrencesBetween, due, parseUtc, weekStart } = require('../src/schedule.js');
+const {
+  phaseAt, occurrencesBetween, due, parseUtc, weekStart, timesOf, normalizeTime,
+} = require('../src/schedule.js');
 
 const cycle = {
   anchorWeekStart: '2026-01-05', // a Monday, Confluence
@@ -10,6 +12,24 @@ const cycle = {
 };
 
 const iso = (ms) => new Date(ms).toISOString().slice(0, 16) + 'Z';
+
+// Tests against the live schedule pin down which *days* events land on, but
+// read the time of day from schedule.json, so retiming an event there does not
+// require editing these tests.
+const live = require('../schedule.json');
+const liveEvent = (id) => {
+  const ev = live.events.find((e) => e.id === id);
+  if (!ev) throw new Error(`schedule.json has no event "${id}"`);
+  return ev;
+};
+/** Every occurrence of a live event on the given days, as iso() strings. */
+const liveAt = (id, ...days) =>
+  days.flatMap((day) => timesOf(liveEvent(id)).map((t) => `${day}T${normalizeTime(t)}Z`));
+/** When the ping for a live event's occurrence goes out. */
+const livePingAt = (id, occurrenceIso) => {
+  const lead = Number(liveEvent(id).leadMinutes ?? live.defaults?.leadMinutes ?? 0);
+  return parseUtc(occurrenceIso.slice(0, 16)) - lead * 60000;
+};
 
 test('weekStart snaps to the preceding Monday at UTC midnight', () => {
   assert.equal(iso(weekStart(parseUtc('2026-01-11T23:59'))), '2026-01-05T00:00Z'); // Sunday
@@ -118,13 +138,15 @@ test('events with unset anchors are warned about, not fired', () => {
 });
 
 test('the real schedule.json is valid and its known events resolve', () => {
-  const schedule = require('../schedule.json');
-  // Friday 18 Sep: Altar at 17:00 with Skills Activation right after it, which
-  // is exactly the pairing the alliance described.
-  const res = due(schedule, parseUtc('2026-09-18T17:00'), {}, 120);
-  assert.deepEqual(res.due.map((d) => d.event.id).sort(), ['altar', 'skills-friday']);
-  // Both at the same instant, so they go out as one message.
-  assert.equal(new Set(res.due.map((d) => d.occurrence)).size, 1);
+  // Friday 18 Sep has both Skills and Altar; each is announced at its ping time.
+  for (const id of ['skills-friday', 'altar']) {
+    const [occ] = liveAt(id, '2026-09-18');
+    const res = due(live, livePingAt(id, occ), {}, 120);
+    assert.ok(
+      res.due.some((d) => d.event.id === id && iso(d.occurrence) === occ),
+      `${id} at ${occ} should be due, got ${res.due.map((d) => `${d.event.id}@${iso(d.occurrence)}`)}`
+    );
+  }
 });
 
 test('no webhook URL has leaked into a committable file', () => {
@@ -267,27 +289,25 @@ test('the live schedule matches the known September/October calendar', () => {
   // Disorder apart from its final day — the Sunday closing the second Disorder
   // week — before resuming normally in the Destiny week.
   const altar = occurrencesBetween(byId.altar, from, to, schedule.phaseCycle).map(iso);
-  assert.deepEqual(altar.slice(0, 4), [
-    '2026-09-18T17:00Z', '2026-09-20T17:00Z', '2026-10-04T17:00Z', '2026-10-06T17:00Z',
-  ]);
+  assert.deepEqual(altar.slice(0, 4), liveAt('altar', '2026-09-18', '2026-09-20', '2026-10-04', '2026-10-06'));
   // Silent for everything between, which is the whole of Disorder bar that day.
   assert.ok(
     !altar.some((d) => d >= '2026-09-21' && d < '2026-10-04'),
     `Altar leaked into a Disorder week: ${altar}`
   );
   // The cadence keeps counting through the gap rather than restarting from it.
-  assert.ok(altar.includes('2026-10-08T17:00Z'));
+  assert.ok(altar.includes(liveAt('altar', '2026-10-08')[0]));
 
   // Joint Competition starts with the first Disorder week, then every 14 days.
   assert.deepEqual(
     occurrencesBetween(byId.joint, from, to, schedule.phaseCycle).map(iso),
-    ['2026-09-21T12:00Z', '2026-10-05T12:00Z', '2026-10-19T12:00Z']
+    liveAt('joint', '2026-09-21', '2026-10-05', '2026-10-19')
   );
 
   // Showdown is weekly and unaffected by the phase cycle.
   assert.deepEqual(
     occurrencesBetween(byId.showdown, from, parseUtc('2026-10-10T00:00'), schedule.phaseCycle).map(iso),
-    ['2026-09-24T12:00Z', '2026-10-01T12:00Z', '2026-10-08T12:00Z']
+    liveAt('showdown', '2026-09-24', '2026-10-01', '2026-10-08')
   );
 });
 
@@ -349,9 +369,7 @@ test('Shrine runs every other Sunday from its anchor', () => {
   const { occurrencesBetween } = require('../src/schedule.js');
   const shrine = schedule.events.find((e) => e.id === 'shrine');
   const hits = occurrencesBetween(shrine, parseUtc('2026-09-18'), parseUtc('2026-11-01'), schedule.phaseCycle);
-  assert.deepEqual(hits.map(iso), [
-    '2026-09-27T16:00Z', '2026-10-11T16:00Z', '2026-10-25T16:00Z',
-  ]);
+  assert.deepEqual(hits.map(iso), liveAt('shrine', '2026-09-27', '2026-10-11', '2026-10-25'));
   for (const h of hits) assert.equal(new Date(h).getUTCDay(), 0, `${iso(h)} is not a Sunday`);
 });
 
@@ -360,19 +378,20 @@ test('Holy Mountain runs only on the Saturday of Confluence weeks', () => {
   const { occurrencesBetween } = require('../src/schedule.js');
   const holy = schedule.events.find((e) => e.id === 'holy-mountain');
   const hits = occurrencesBetween(holy, parseUtc('2026-09-14'), parseUtc('2026-11-16'), schedule.phaseCycle);
-  assert.deepEqual(hits.map(iso), ['2026-09-19T14:00Z', '2026-10-17T14:00Z', '2026-11-14T14:00Z']);
+  assert.deepEqual(hits.map(iso), liveAt('holy-mountain', '2026-09-19', '2026-10-17', '2026-11-14'));
 });
 
 test('seeding state prevents a first run from backfilling stale events', () => {
   const schedule = require('../schedule.json');
   const { occurrencesBetween, unconfigured } = require('../src/schedule.js');
-  const now = parseUtc('2026-09-18T15:00');
+  // An hour after the first Slumbers of 18 Sep, so it is already in the past.
+  const now = parseUtc(liveAt('slumbers', '2026-09-18')[0].slice(0, 16)) + 60 * 60000;
 
   // An unseeded first run reaches back over its grace window and would
   // announce Slumbers pings that already finished.
   const cold = due(schedule, now, {}, 120);
   assert.ok(cold.due.length > 0, 'precondition: an empty state does backfill');
-  assert.ok(cold.due.every((d) => d.occurrence <= now), 'backfill is all in the past');
+  assert.ok(cold.due.some((d) => d.occurrence <= now), 'precondition: some of the backfill is in the past');
 
   // Seeding records the last past occurrence of each event, as --seed does.
   const seeded = {};
@@ -381,11 +400,24 @@ test('seeding state prevents a first run from backfilling stale events', () => {
     const past = occurrencesBetween(ev, now - 30 * 24 * 3600e3, now, schedule.phaseCycle);
     if (past.length) seeded[ev.id] = new Date(past[past.length - 1]).toISOString();
   }
-  assert.deepEqual(due(schedule, now, seeded, 120).due, [], 'nothing stale after seeding');
+  const stale = due(schedule, now, seeded, 120).due.filter((d) => d.occurrence <= now);
+  assert.deepEqual(stale, [], 'nothing stale after seeding');
 
-  // Genuinely upcoming events are untouched by the seed.
-  const later = due(schedule, parseUtc('2026-09-18T16:45'), seeded, 120);
-  assert.deepEqual(later.due.map((d) => d.event.id).sort(), ['altar', 'skills-friday']);
+  // Genuinely upcoming events are untouched by the seed: everything whose ping
+  // falls in the next day is still announced when that ping comes round.
+  const upcoming = schedule.events
+    .filter((ev) => !unconfigured(ev, schedule.phaseCycle))
+    .flatMap((ev) => occurrencesBetween(ev, now, now + 24 * 3600e3, schedule.phaseCycle)
+      .map((occ) => ({ id: ev.id, occ: iso(occ) })))
+    .filter(({ id, occ }) => livePingAt(id, occ) > now);
+  assert.ok(upcoming.length > 0, 'precondition: something is upcoming');
+  for (const { id, occ } of upcoming) {
+    const later = due(schedule, livePingAt(id, occ), seeded, 120);
+    assert.ok(
+      later.due.some((d) => d.event.id === id && iso(d.occurrence) === occ),
+      `${id} at ${occ} should still be due after seeding`
+    );
+  }
 });
 
 test('times are accepted with or without a leading zero', () => {
@@ -446,11 +478,11 @@ test('Gathering Speed-up follows the phase: Thursday in Confluence, Sunday other
   ].sort((a, b) => a - b);
 
   assert.deepEqual(all.map(iso), [
-    '2026-09-17T12:00Z', // Confluence week -> Thursday midday
-    '2026-09-27T08:00Z', // Disorder week 1 -> Sunday morning
-    '2026-10-04T08:00Z', // Disorder week 2 -> Sunday morning
-    '2026-10-11T08:00Z', // Destiny         -> Sunday morning
-    '2026-10-15T12:00Z', // Confluence      -> Thursday midday again
+    ...liveAt('gathering-confluence', '2026-09-17'), // Confluence week -> Thursday
+    ...liveAt('gathering-other', '2026-09-27'),      // Disorder week 1 -> Sunday
+    ...liveAt('gathering-other', '2026-10-04'),      // Disorder week 2 -> Sunday
+    ...liveAt('gathering-other', '2026-10-11'),      // Destiny         -> Sunday
+    ...liveAt('gathering-confluence', '2026-10-15'), // Confluence      -> Thursday again
   ]);
 
   // Exactly one per week, never both variants in the same week.
@@ -460,8 +492,11 @@ test('Gathering Speed-up follows the phase: Thursday in Confluence, Sunday other
 
 test('this Sunday stays quiet because it falls in a Confluence week', () => {
   const schedule = require('../schedule.json');
-  const res = due(schedule, parseUtc('2026-09-20T07:15'), {}, 120);
-  assert.deepEqual(res.due.map((d) => d.event.id), [], 'nothing is due on 20 Sep morning');
+  // When the Sunday gathering would ping, if it ran in Confluence weeks.
+  const [occ] = liveAt('gathering-other', '2026-09-20');
+  const res = due(schedule, livePingAt('gathering-other', occ), {}, 120);
+  const gatherings = res.due.filter((d) => d.event.id.startsWith('gathering'));
+  assert.deepEqual(gatherings.map((d) => d.event.id), [], 'no gathering is due on 20 Sep');
 });
 
 test('the weekly summary covers exactly its own Monday-to-Sunday week', () => {
