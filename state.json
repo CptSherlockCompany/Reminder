@@ -2,7 +2,7 @@
   "fired": {
     "skills-friday": "2026-12-25T17:00:00.000Z",
     "skills-sunday": "2026-09-13T08:00:00.000Z",
-    "slumbers": "2026-12-25T14:00:00.000Z",
+    "slumbers": "2026-12-25T19:00:00.000Z",
     "altar": "2026-12-13T18:00:00.000Z",
     "showdown": "2026-12-24T12:00:00.000Z",
     "shrine": "2026-12-20T16:00:00.000Z",
@@ -12,7 +12,7 @@
     "gathering-confluence": "2026-12-10T12:00:00.000Z",
     "tournament-registration": "2026-12-17T12:00:00.000Z"
   },
-  "updatedAt": "2026-12-25T16:45:38.381Z",
+  "updatedAt": "2026-12-25T18:45:34.733Z",
   "summary": {
     "weekStart": "2026-12-21",
     "messageId": "1584360012182982708"
