@@ -4,15 +4,15 @@
     "skills-sunday": "2026-09-13T08:00:00.000Z",
     "slumbers": "2026-12-25T19:00:00.000Z",
     "altar": "2026-12-29T18:00:00.000Z",
-    "showdown": "2026-12-24T12:00:00.000Z",
+    "showdown": "2026-12-31T12:00:00.000Z",
     "shrine": "2026-12-20T16:00:00.000Z",
     "joint": "2026-12-28T12:00:00.000Z",
     "holy-mountain": "2026-12-12T14:00:00.000Z",
     "gathering-other": "2026-12-27T08:00:00.000Z",
     "gathering-confluence": "2026-12-10T12:00:00.000Z",
-    "tournament-registration": "2026-12-17T12:00:00.000Z"
+    "tournament-registration": "2026-12-31T12:00:00.000Z"
   },
-  "updatedAt": "2026-12-29T17:45:39.140Z",
+  "updatedAt": "2026-12-31T11:45:52.414Z",
   "summary": {
     "weekStart": "2026-12-28",
     "messageId": "1586896719176794165"
